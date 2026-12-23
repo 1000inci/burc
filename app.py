@@ -9,6 +9,7 @@ ve tek sayfalık arayüzü (templates/index.html) gösterir.
     Tarayıcı: http://127.0.0.1:5000
 """
 
+import math
 from datetime import datetime, date
 from functools import lru_cache
 from flask import Flask, render_template, request, jsonify
@@ -42,6 +43,22 @@ def _transit_cached(yil, ay, gun, saat, dakika, enlem, boylam, utc, hedef_iso):
         yil, ay, gun, saat, dakika, enlem, boylam, utc, hedef)
 
 
+def _saat_dakika(ham):
+    """'SS:DD' -> (saat, dakika); aralık dışıysa ValueError (400 döner, 500 değil)."""
+    saat, dakika = (int(x) for x in ham.split(":"))
+    if not (0 <= saat <= 23 and 0 <= dakika <= 59):
+        raise ValueError("saat aralık dışı")
+    return saat, dakika
+
+
+def _aralik(ham, alt, ust):
+    """Sayıyı çözer; nan/inf ya da [alt, ust] dışıysa ValueError."""
+    deger = float(str(ham).replace(",", "."))
+    if not math.isfinite(deger) or not (alt <= deger <= ust):
+        raise ValueError("aralık dışı")
+    return deger
+
+
 def _utc_elle(request):
     """Kullanıcı UTC'yi elle mi girdi? (boş / 'auto' değilse evet)"""
     ham = (request.args.get("utc") or "").strip().lower()
@@ -53,7 +70,7 @@ def _coz_utc(request, t, saat, dakika, sehir):
     ham = (request.args.get("utc") or "").strip().lower()
     if _utc_elle(request):
         try:
-            return float(ham.replace(",", "."))
+            return _aralik(ham, -14, 14)
         except ValueError:
             pass
     # Otomatik: şehrin saat dilimine göre o tarihteki gerçek fark
@@ -73,7 +90,7 @@ def _konum_coz(request):
         enlem, boylam = astro.SEHIRLER[sehir]
         return enlem, boylam, sehir
     try:
-        return float(request.args["enlem"]), float(request.args["boylam"]), sehir
+        return _aralik(request.args["enlem"], -90, 90), _aralik(request.args["boylam"], -180, 180), sehir
     except (KeyError, ValueError):
         return None
 
@@ -87,7 +104,7 @@ def _gunluk_transit_vurgu(request):
         return None
     try:
         t = datetime.strptime(request.args["tarih"], "%Y-%m-%d")
-        saat, dakika = (int(x) for x in request.args["saat"].split(":"))
+        saat, dakika = _saat_dakika(request.args["saat"])
     except (KeyError, ValueError):
         return None
     konum = _konum_coz(request)
@@ -128,7 +145,7 @@ def api_yukselen():
         return jsonify({"hata": "pyswisseph kurulu değil."}), 503
     try:
         t = datetime.strptime(request.args["tarih"], "%Y-%m-%d")
-        saat, dakika = (int(x) for x in request.args["saat"].split(":"))
+        saat, dakika = _saat_dakika(request.args["saat"])
     except (KeyError, ValueError):
         return jsonify({"hata": "Tarih/saat hatalı."}), 400
 
@@ -137,8 +154,8 @@ def api_yukselen():
         enlem, boylam = astro.SEHIRLER[sehir]
     else:
         try:
-            enlem = float(request.args["enlem"])
-            boylam = float(request.args["boylam"])
+            enlem = _aralik(request.args["enlem"], -90, 90)
+            boylam = _aralik(request.args["boylam"], -180, 180)
         except (KeyError, ValueError):
             return jsonify({"hata": "Şehir ya da enlem/boylam gerekli."}), 400
 
@@ -159,7 +176,7 @@ def api_transit():
         return jsonify({"hata": "pyswisseph kurulu değil."}), 503
     try:
         t = datetime.strptime(request.args["tarih"], "%Y-%m-%d")
-        saat, dakika = (int(x) for x in request.args["saat"].split(":"))
+        saat, dakika = _saat_dakika(request.args["saat"])
     except (KeyError, ValueError):
         return jsonify({"hata": "Tarih/saat hatalı."}), 400
 
@@ -168,8 +185,8 @@ def api_transit():
         enlem, boylam = astro.SEHIRLER[sehir]
     else:
         try:
-            enlem = float(request.args["enlem"])
-            boylam = float(request.args["boylam"])
+            enlem = _aralik(request.args["enlem"], -90, 90)
+            boylam = _aralik(request.args["boylam"], -180, 180)
         except (KeyError, ValueError):
             return jsonify({"hata": "Şehir ya da enlem/boylam gerekli."}), 400
 
